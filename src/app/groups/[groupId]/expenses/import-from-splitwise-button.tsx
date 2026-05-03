@@ -25,13 +25,19 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/components/ui/use-toast'
+import { Currency } from '@/lib/currency'
 import { useMediaQuery } from '@/lib/hooks'
-import { getCurrencyFromGroup } from '@/lib/utils'
+import {
+  amountAsMinorUnits,
+  formatAmountAsDecimal,
+  getCurrencyFromGroup,
+} from '@/lib/utils'
 import { trpc } from '@/trpc/client'
+import { RecurrenceRule, SplitMode } from '@prisma/client'
 import { Loader2, Upload } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import Papa from 'papaparse'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useCurrentGroup } from '../current-group-context'
 
 const FIXED_COLUMNS = new Set([
@@ -86,7 +92,7 @@ function buildExpenses(
   participantNames: string[],
   mapping: ParticipantMapping,
   categories: Array<{ id: number; name: string; grouping: string }>,
-  decimalDigits: number,
+  currency: Currency,
 ): { expenses: ImportableExpense[]; skipped: number } {
   const expenses: ImportableExpense[] = []
   let skipped = 0
@@ -98,7 +104,6 @@ function buildExpenses(
       continue
     }
 
-    // Find the payer: participant with the highest positive value
     let payerName: string | null = null
     let maxValue = 0
     for (const name of participantNames) {
@@ -115,16 +120,15 @@ function buildExpenses(
     }
 
     const payerId = mapping[payerName]!
-    const totalMinor = Math.round(cost * 10 ** decimalDigits)
+    const totalMinor = amountAsMinorUnits(cost, currency)
 
-    // Build paidFor entries for participants with negative values (they owe money)
     const nonPayerEntries: Array<{ participant: string; shares: number }> = []
     for (const name of participantNames) {
       if (name === payerName) continue
       if (!mapping[name]) continue
       const val = parseFloat(row[name] ?? '0')
       if (val >= 0) continue
-      const shareMinor = Math.round(Math.abs(val) * 10 ** decimalDigits)
+      const shareMinor = amountAsMinorUnits(Math.abs(val), currency)
       if (shareMinor <= 0) continue
       nonPayerEntries.push({ participant: mapping[name]!, shares: shareMinor })
     }
@@ -212,7 +216,6 @@ export function ImportFromSplitwiseButton() {
 function ImportDialogContent({ onClose }: { onClose: () => void }) {
   const { group, groupId } = useCurrentGroup()
   const { data: categoriesData } = trpc.categories.list.useQuery()
-  const categories = categoriesData?.categories ?? []
   const utils = trpc.useUtils()
   const bulkCreate = trpc.groups.expenses.bulkCreate.useMutation()
   const { toast } = useToast()
@@ -255,16 +258,19 @@ function ImportDialogContent({ onClose }: { onClose: () => void }) {
     })
   }
 
-  const processedExpenses =
-    parsedData && currency
-      ? buildExpenses(
-          parsedData.rows,
-          parsedData.participantNames,
-          mapping,
-          categories,
-          currency.decimal_digits,
-        )
-      : null
+  const processedExpenses = useMemo(
+    () =>
+      parsedData && currency
+        ? buildExpenses(
+            parsedData.rows,
+            parsedData.participantNames,
+            mapping,
+            categoriesData?.categories ?? [],
+            currency,
+          )
+        : null,
+    [parsedData, mapping, categoriesData, currency],
+  )
 
   const handleImport = async () => {
     if (!processedExpenses?.expenses.length) return
@@ -277,11 +283,11 @@ function ImportDialogContent({ onClose }: { onClose: () => void }) {
       originalCurrency: '' as const,
       paidBy: e.paidBy,
       paidFor: e.paidFor,
-      splitMode: 'BY_AMOUNT' as const,
+      splitMode: SplitMode.BY_AMOUNT,
       saveDefaultSplittingOptions: false,
       isReimbursement: false,
       documents: [] as [],
-      recurrenceRule: 'NONE' as const,
+      recurrenceRule: RecurrenceRule.NONE,
     }))
 
     try {
@@ -405,9 +411,7 @@ function ImportDialogContent({ onClose }: { onClose: () => void }) {
                     <td className="p-2 max-w-48 truncate">{e.description}</td>
                     <td className="p-2 text-right">
                       {currency
-                        ? (e.amount / 10 ** currency.decimal_digits).toFixed(
-                            currency.decimal_digits,
-                          )
+                        ? formatAmountAsDecimal(e.amount, currency)
                         : e.amount}
                     </td>
                   </tr>

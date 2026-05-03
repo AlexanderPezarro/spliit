@@ -13,15 +13,11 @@ export const bulkCreateGroupExpensesProcedure = baseProcedure
   )
   .mutation(
     async ({ input: { groupId, expensesFormValues, participantId } }) => {
-      const expenseIds: string[] = []
-      for (const expenseFormValues of expensesFormValues) {
-        const expense = await createExpense(
-          expenseFormValues,
-          groupId,
-          participantId,
-        )
-        expenseIds.push(expense.id)
-      }
-      return { expenseIds }
+      const expenses = await Promise.all(
+        expensesFormValues.map((expenseFormValues) =>
+          createExpense(expenseFormValues, groupId, participantId),
+        ),
+      )
+      return { expenseIds: expenses.map((e) => e.id) }
     },
   )

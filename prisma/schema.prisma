@@ -12,15 +12,16 @@ datasource db {
 }
 
 model Group {
-  id           String        @id
-  name         String
-  information  String?       @db.Text
-  currency     String        @default("$")
-  currencyCode String?
-  participants Participant[]
-  expenses     Expense[]
-  activities   Activity[]
-  createdAt    DateTime      @default(now())
+  id                String             @id
+  name              String
+  information       String?            @db.Text
+  currency          String             @default("$")
+  currencyCode      String?
+  participants      Participant[]
+  expenses          Expense[]
+  activities        Activity[]
+  pushSubscriptions PushSubscription[]
+  createdAt         DateTime           @default(now())
 }
 
 model Participant {
@@ -130,4 +131,17 @@ enum ActivityType {
   CREATE_EXPENSE
   UPDATE_EXPENSE
   DELETE_EXPENSE
+}
+
+model PushSubscription {
+  id            String   @id
+  endpoint      String
+  p256dh        String
+  auth          String
+  groupId       String
+  participantId String?
+  createdAt     DateTime @default(now())
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([endpoint, groupId])
 }

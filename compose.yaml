@@ -2,6 +2,7 @@ services:
   app:
     build: .
     image: spliit:latest
+    restart: unless-stopped
     ports:
       - 3000:3000
     env_file:
@@ -11,9 +12,11 @@ services:
         condition: service_healthy
     networks:
       - spliit_network
+      - proxy_network
 
   db:
-    image: postgres:latest
+    image: postgres:16
+    restart: unless-stopped
     expose:
       - 5432
     env_file:
@@ -31,3 +34,6 @@ services:
 networks:
   spliit_network:
     driver: bridge
+  proxy_network:
+    external: true
+    name: proxy_network

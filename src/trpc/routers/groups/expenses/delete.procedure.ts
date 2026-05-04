@@ -1,4 +1,5 @@
-import { deleteExpense } from '@/lib/api'
+import { deleteExpense, getExpense, getGroup } from '@/lib/api'
+import { sendGroupPushNotifications } from '@/lib/push-notifications'
 import { baseProcedure } from '@/trpc/init'
 import { z } from 'zod'
 
@@ -11,6 +12,20 @@ export const deleteGroupExpenseProcedure = baseProcedure
     }),
   )
   .mutation(async ({ input: { expenseId, groupId, participantId } }) => {
+    const [expense, group] = await Promise.all([
+      getExpense(groupId, expenseId),
+      getGroup(groupId),
+    ])
+
     await deleteExpense(groupId, expenseId, participantId)
+
+    if (group) {
+      sendGroupPushNotifications(groupId, participantId, {
+        title: group.name,
+        body: `"${expense?.title ?? 'An expense'}" was deleted`,
+        url: `/groups/${groupId}`,
+      }).catch(() => {})
+    }
+
     return {}
   })
